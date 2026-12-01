@@ -192,6 +192,28 @@
                     </div>
                 </button>
 
+                <button onclick="selectMode('monolog')" id="mode-btn-monolog" class="mode-card snap-start shrink-0 w-[44%] sm:w-[31%] lg:w-auto lg:flex-1 text-left p-4 rounded-2xl border border-zinc-800 bg-zinc-900/60 hover:border-zinc-700 transition flex flex-col justify-between gap-2">
+                    <div class="flex items-center justify-between">
+                        <span class="p-2 rounded-xl bg-zinc-800 text-zinc-300"><i data-lucide="user-round" class="w-5 h-5"></i></span>
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Lernen</span>
+                    </div>
+                    <div>
+                        <h3 class="font-semibold text-white text-sm sm:text-base">Vorstellung</h3>
+                        <p class="text-xs text-zinc-400 mt-0.5">Monolog lesen & abdecken</p>
+                    </div>
+                </button>
+
+                <button onclick="selectMode('grammar')" id="mode-btn-grammar" class="mode-card snap-start shrink-0 w-[44%] sm:w-[31%] lg:w-auto lg:flex-1 text-left p-4 rounded-2xl border border-zinc-800 bg-zinc-900/60 hover:border-zinc-700 transition flex flex-col justify-between gap-2">
+                    <div class="flex items-center justify-between">
+                        <span class="p-2 rounded-xl bg-zinc-800 text-zinc-300"><i data-lucide="spell-check" class="w-5 h-5"></i></span>
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Üben</span>
+                    </div>
+                    <div>
+                        <h3 class="font-semibold text-white text-sm sm:text-base">Grammatik</h3>
+                        <p class="text-xs text-zinc-400 mt-0.5">Satzmuster für die Klausur</p>
+                    </div>
+                </button>
+
                 <button onclick="selectMode('dictation')" id="mode-btn-dictation" class="mode-card snap-start shrink-0 w-[44%] sm:w-[31%] lg:w-auto lg:flex-1 text-left p-4 rounded-2xl border border-violet-500 bg-violet-500/10 transition flex flex-col justify-between gap-2">
                     <div class="flex items-center justify-between">
                         <span class="p-2 rounded-xl bg-violet-500/20 text-violet-400"><i data-lucide="ear" class="w-5 h-5"></i></span>
@@ -714,6 +736,8 @@
             dialogIdx: 0,
             dialogCover: 'none', // 'none' | 'A' | 'B' | 'all'
             dialogRevealed: {},
+            monologCover: 'none', // 'none' | 'start' | 'all'
+            monologRevealed: {},
             vtSubMode: 'german', // Vokabel-Test: was wird gezeigt? 'hanzi' | 'pinyin' | 'german' | 'mixed'
             vtGiven: 'german',
             ttsRate: 0.75,
@@ -1583,7 +1607,7 @@
             state.dictationHintLevel = 0;
             state.mcSelectedIdx = null;
 
-            if (state.mode === 'list' || state.mode === 'dialog') return;
+            if (['list', 'dialog', 'monolog', 'grammar'].includes(state.mode)) return;
 
             const nextItem = state.sessionQueue[state.currentIndex + 1];
             if (nextItem) {
@@ -1648,6 +1672,21 @@
             const current = state.sessionQueue[state.currentIndex];
 
             document.getElementById('stat-streak').textContent = state.streak;
+
+            if (state.mode === 'grammar') {
+                if (!grammar.initialized) { loadGrammarProgress(); buildGrammarRound(false); }
+                renderGrammarMode(container);
+                lucide.createIcons();
+                return;
+            }
+
+            if (state.mode === 'monolog') {
+                document.getElementById('stat-progress').textContent = `${MONOLOGS[0].lines.length} Sätze`;
+                document.getElementById('progress-bar').style.width = '100%';
+                renderMonologMode(container);
+                lucide.createIcons();
+                return;
+            }
 
             if (state.mode === 'dialog') {
                 const dlg = DIALOGS[state.dialogIdx] || DIALOGS[0];
@@ -2046,6 +2085,530 @@
                     </div>
                 </div>
             `;
+        }
+
+        /**
+         * MODUS: VORSTELLUNG (Monolog, Satz für Satz abdecken)
+         */
+        const MONOLOGS = [
+            {
+                name: 'Meine Vorstellung',
+                lines: [
+                    { hanzi: '你们好！', pinyin: 'Nǐmen hǎo!' },
+                    { hanzi: '我叫 Raphi U。', pinyin: 'Wǒ jiào Raphi U.' },
+                    { hanzi: '我是奥地利人，', pinyin: 'Wǒ shì Àodìlìrén,' },
+                    { hanzi: '我从 Imst 来。', pinyin: 'wǒ cóng Imst lái.' },
+                    { hanzi: '我是学生，', pinyin: 'Wǒ shì xuésheng,' },
+                    { hanzi: '我在库夫施坦大学学习。', pinyin: 'wǒ zài Kùfūshītǎn Dàxué xuéxí.' },
+                    { hanzi: '我会说一点儿汉语。', pinyin: 'Wǒ huì shuō yìdiǎnr Hànyǔ.' }
+                ]
+            }
+        ];
+        const MONOLOG_COVER = [
+            { key: 'none', label: 'Alles zeigen' },
+            { key: 'start', label: 'Nur Satzanfang' },
+            { key: 'all', label: 'Alles abdecken' }
+        ];
+
+        function setMonologCover(key) {
+            state.monologCover = key;
+            state.monologRevealed = {};
+            renderExercise();
+        }
+
+        function toggleMonologLine(i) {
+            state.monologRevealed[i] = !state.monologRevealed[i];
+            renderExercise();
+        }
+
+        function speakWholeMonolog(btn) {
+            const m = MONOLOGS[0];
+            speakMandarin(m.lines.map(l => l.hanzi).join(''), btn);
+        }
+
+        function renderMonologMode(container) {
+            const m = MONOLOGS[0];
+            const cover = state.monologCover;
+            container.innerHTML = `
+                <div class="space-y-4">
+                    <div class="flex items-center justify-between gap-2">
+                        <h3 class="font-semibold text-white">${escapeHtml(m.name)}</h3>
+                        <button onclick="speakWholeMonolog(this)" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 border border-violet-500/30 text-xs font-medium">
+                            <i data-lucide="volume-2" class="w-4 h-4"></i>Alles anhören
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1 bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-xs">
+                        ${MONOLOG_COVER.map(c => `
+                            <button onclick="setMonologCover('${c.key}')" class="px-2 py-2 rounded-lg font-medium transition ${cover === c.key ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'}">${c.label}</button>`).join('')}
+                    </div>
+                    <p class="text-xs text-zinc-500">Abgedeckte Sätze antippen, um sie aufzudecken (nochmal antippen deckt wieder zu).</p>
+                    <div class="space-y-1.5">
+                        ${m.lines.map((ln, i) => {
+                            const isCovered = cover !== 'none';
+                            const covered = isCovered && !state.monologRevealed[i];
+                            let content;
+                            if (!covered) {
+                                content = `<div ${isCovered ? `onclick="toggleMonologLine(${i})"` : ''} class="leading-relaxed ${isCovered ? 'cursor-pointer text-amber-200' : 'text-zinc-100'}">${escapeHtml(ln.pinyin)}</div>`;
+                            } else if (cover === 'start') {
+                                const first = ln.pinyin.split(' ').slice(0, 2).join(' ');
+                                content = `<button onclick="toggleMonologLine(${i})" class="w-full text-left leading-relaxed text-zinc-100">${escapeHtml(first)} <span class="inline-block align-middle w-24 h-5 rounded bg-zinc-800/90"></span> <span class="text-xs text-zinc-500">…</span></button>`;
+                            } else {
+                                content = `<button onclick="toggleMonologLine(${i})" class="w-full min-h-[28px] rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-zinc-500 text-xs text-left px-3">antippen zum Aufdecken</button>`;
+                            }
+                            return `
+                                <div class="flex items-start gap-3 rounded-xl px-3 py-2.5 bg-zinc-950/50">
+                                    <span class="text-xs font-semibold text-zinc-500 w-5 shrink-0 pt-1">${i + 1}</span>
+                                    <div class="flex-1 min-w-0">${content}</div>
+                                    <button onclick="speakMandarin('${escapeJs(ln.hanzi)}', this)" class="shrink-0 p-1.5 rounded-lg text-zinc-500 hover:text-violet-300 hover:bg-zinc-800 transition" title="Anhören">
+                                        <i data-lucide="volume-2" class="w-4 h-4"></i>
+                                    </button>
+                                </div>`;
+                        }).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        /**
+         * MODUS: GRAMMATIK (Satzmuster üben – Lektion 1–3)
+         * Neue Aufgaben einfach in GRAMMAR_TASKS ergänzen.
+         * Felder: id, typ, frage, loesungen (Liste Hanzi), pinyin (Liste, gleiche Reihenfolge), deutsch, erklaerung, lektion
+         * typ: 'ma' | 'bu' | 'ye' | 'frage' | 'ordnen' | 'uebersetzen'
+         * Bei 'frage' steht der erfragte Teil in 【】, bei 'ordnen' sind die Wörter mit " / " getrennt.
+         */
+        const GRAMMAR_TASKS = [
+            // --- 吗-Frage ---
+            { id: 'ma1', typ: 'ma', frage: '你很忙。', loesungen: ['你忙吗？', '你很忙吗？'], pinyin: ['Nǐ máng ma?', 'Nǐ hěn máng ma?'], deutsch: 'Bist du beschäftigt?', erklaerung: '吗 am Satzende macht aus einer Aussage eine Ja/Nein-Frage; 很 fällt in der Frage meist weg.', lektion: 1 },
+            { id: 'ma2', typ: 'ma', frage: '他是老师。', loesungen: ['他是老师吗？'], pinyin: ['Tā shì lǎoshī ma?'], deutsch: 'Ist er Lehrer?', erklaerung: '吗 am Satzende macht aus einer Aussage eine Ja/Nein-Frage – die Wortstellung bleibt gleich.', lektion: 2 },
+            { id: 'ma3', typ: 'ma', frage: '你会说汉语。', loesungen: ['你会说汉语吗？'], pinyin: ['Nǐ huì shuō Hànyǔ ma?'], deutsch: 'Sprichst du Chinesisch?', erklaerung: '吗 am Satzende macht aus einer Aussage eine Ja/Nein-Frage – die Wortstellung bleibt gleich.', lektion: 3 },
+            { id: 'ma4', typ: 'ma', frage: '你是学生。', loesungen: ['你是学生吗？'], pinyin: ['Nǐ shì xuésheng ma?'], deutsch: 'Bist du Student?', erklaerung: '吗 am Satzende macht aus einer Aussage eine Ja/Nein-Frage – die Wortstellung bleibt gleich.', lektion: 2 },
+            { id: 'ma5', typ: 'ma', frage: '她很累。', loesungen: ['她累吗？', '她很累吗？'], pinyin: ['Tā lèi ma?', 'Tā hěn lèi ma?'], deutsch: 'Ist sie müde?', erklaerung: '吗 am Satzende macht aus einer Aussage eine Ja/Nein-Frage; 很 fällt in der Frage meist weg.', lektion: 1 },
+
+            // --- Verneinung mit 不 ---
+            { id: 'bu1', typ: 'bu', frage: '我是德国人。', loesungen: ['我不是德国人。'], pinyin: ['Wǒ bú shì Déguórén.'], deutsch: 'Ich bin kein Deutscher.', erklaerung: '不 steht direkt vor dem Verb; vor einem 4. Ton (shì) wird es zu bú.', lektion: 3 },
+            { id: 'bu2', typ: 'bu', frage: '我很累。', loesungen: ['我不累。'], pinyin: ['Wǒ bú lèi.'], deutsch: 'Ich bin nicht müde.', erklaerung: '不 ersetzt 很 vor dem Adjektiv; vor einem 4. Ton (lèi) wird es zu bú.', lektion: 1 },
+            { id: 'bu3', typ: 'bu', frage: '她姓王。', loesungen: ['她不姓王。'], pinyin: ['Tā bú xìng Wáng.'], deutsch: 'Ihr Nachname ist nicht Wang.', erklaerung: '不 steht direkt vor dem Verb 姓; vor einem 4. Ton (xìng) wird es zu bú.', lektion: 2 },
+            { id: 'bu4', typ: 'bu', frage: '我很饿。', loesungen: ['我不饿。'], pinyin: ['Wǒ bú è.'], deutsch: 'Ich habe keinen Hunger.', erklaerung: '不 ersetzt 很 vor dem Adjektiv; vor einem 4. Ton (è) wird es zu bú.', lektion: 1 },
+            { id: 'bu5', typ: 'bu', frage: '他会说日语。', loesungen: ['他不会说日语。'], pinyin: ['Tā bú huì shuō Rìyǔ.'], deutsch: 'Er spricht kein Japanisch.', erklaerung: '不 steht vor dem ersten Verb (会); vor einem 4. Ton (huì) wird es zu bú.', lektion: 3 },
+
+            // --- 也 ---
+            { id: 'ye1', typ: 'ye', frage: '我是学生。', loesungen: ['我也是学生。'], pinyin: ['Wǒ yě shì xuésheng.'], deutsch: 'Ich bin auch Student.', erklaerung: '也 („auch") steht nach dem Subjekt direkt vor dem Verb.', lektion: 2 },
+            { id: 'ye2', typ: 'ye', frage: '我很好。', loesungen: ['我也很好。'], pinyin: ['Wǒ yě hěn hǎo.'], deutsch: 'Mir geht es auch gut.', erklaerung: '也 steht vor 很 + Adjektiv, also direkt nach dem Subjekt.', lektion: 1 },
+            { id: 'ye3', typ: 'ye', frage: '我是奥地利人。', loesungen: ['我也是奥地利人。'], pinyin: ['Wǒ yě shì Àodìlìrén.'], deutsch: 'Ich bin auch Österreicher.', erklaerung: '也 („auch") steht nach dem Subjekt direkt vor dem Verb.', lektion: 3 },
+            { id: 'ye4', typ: 'ye', frage: '我很忙。', loesungen: ['我也很忙。'], pinyin: ['Wǒ yě hěn máng.'], deutsch: 'Ich bin auch beschäftigt.', erklaerung: '也 steht vor 很 + Adjektiv, also direkt nach dem Subjekt.', lektion: 1 },
+
+            // --- Fragen bilden (markierter Teil in 【】) ---
+            { id: 'fr1', typ: 'frage', frage: '我叫【李莉】。', loesungen: ['你叫什么名字？', '你叫什么？'], pinyin: ['Nǐ jiào shénme míngzi?', 'Nǐ jiào shénme?'], deutsch: 'Wie heißt du?', erklaerung: '什么 („was") steht dort, wo in der Antwort der Name steht – mit Fragewort kein 吗.', lektion: 2 },
+            { id: 'fr2', typ: 'frage', frage: '我姓【王】。', loesungen: ['您贵姓？', '你姓什么？'], pinyin: ['Nín guìxìng?', 'Nǐ xìng shénme?'], deutsch: 'Wie ist Ihr / dein Nachname?', erklaerung: '您贵姓？ ist die höfliche Frage nach dem Nachnamen; mit Fragewort (什么) kein 吗.', lektion: 2 },
+            { id: 'fr3', typ: 'frage', frage: '他是【我的朋友】。', loesungen: ['他是谁？'], pinyin: ['Tā shì shéi?'], deutsch: 'Wer ist er?', erklaerung: '谁 („wer") ersetzt die Person an derselben Stelle – mit Fragewort kein 吗.', lektion: 2 },
+            { id: 'fr4', typ: 'frage', frage: '我是【奥地利】人。', loesungen: ['你是哪国人？'], pinyin: ['Nǐ shì nǎ guó rén?'], deutsch: 'Aus welchem Land kommst du?', erklaerung: '哪国 („welches Land") ersetzt das Land: Land + 人 → 哪国人 – mit Fragewort kein 吗.', lektion: 3 },
+            { id: 'fr5', typ: 'frage', frage: '我从【伦敦】来。', loesungen: ['你从哪儿来？', '你从哪里来？'], pinyin: ['Nǐ cóng nǎr lái?', 'Nǐ cóng nǎli lái?'], deutsch: 'Woher kommst du?', erklaerung: '哪儿 / 哪里 („wo") ersetzt den Ort in 从 + Ort + 来 – mit Fragewort kein 吗.', lektion: 3 },
+            { id: 'fr6', typ: 'frage', frage: '他在【大众公司】工作。', loesungen: ['他在哪儿工作？', '他在哪里工作？'], pinyin: ['Tā zài nǎr gōngzuò?', 'Tā zài nǎli gōngzuò?'], deutsch: 'Wo arbeitet er?', erklaerung: '哪儿 / 哪里 ersetzt den Ort in 在 + Ort + Verb – mit Fragewort kein 吗.', lektion: 3 },
+            { id: 'fr7', typ: 'frage', frage: '【她】是老师。', loesungen: ['谁是老师？'], pinyin: ['Shéi shì lǎoshī?'], deutsch: 'Wer ist Lehrerin?', erklaerung: '谁 („wer") steht an der Stelle der Person – hier am Satzanfang; mit Fragewort kein 吗.', lektion: 2 },
+            { id: 'fr8', typ: 'frage', frage: '我住在【柏林】。', loesungen: ['你住在哪儿？', '你住哪儿？', '你住在哪里？', '你住哪里？'], pinyin: ['Nǐ zhù zài nǎr?', 'Nǐ zhù nǎr?', 'Nǐ zhù zài nǎli?', 'Nǐ zhù nǎli?'], deutsch: 'Wo wohnst du?', erklaerung: '哪儿 / 哪里 ersetzt den Ort an derselben Stelle – mit Fragewort kein 吗.', lektion: 3 },
+            { id: 'fr9', typ: 'frage', frage: '我很好。', loesungen: ['你好吗？'], pinyin: ['Nǐ hǎo ma?'], deutsch: 'Wie geht es dir?', erklaerung: 'Nach dem Befinden fragt man mit 你好吗？ – hier gibt es kein Fragewort, deshalb 吗.', lektion: 1 },
+
+            // --- Wörter ordnen ---
+            { id: 'or1', typ: 'ordnen', frage: '学习 / 我 / 在 / 大学', loesungen: ['我在大学学习。'], pinyin: ['Wǒ zài dàxué xuéxí.'], deutsch: 'Ich studiere an der Universität.', erklaerung: 'Reihenfolge: Subjekt + 在 + Ort + Verb.', lektion: 3 },
+            { id: 'or2', typ: 'ordnen', frage: '汉语 / 一点儿 / 我 / 说 / 会', loesungen: ['我会说一点儿汉语。'], pinyin: ['Wǒ huì shuō yìdiǎnr Hànyǔ.'], deutsch: 'Ich spreche ein bisschen Chinesisch.', erklaerung: '会 steht vor dem Verb, 一点儿 direkt vor dem Objekt.', lektion: 3 },
+            { id: 'or3', typ: 'ordnen', frage: '朋友 / 是 / 这 / 我的', loesungen: ['这是我的朋友。'], pinyin: ['Zhè shì wǒ de péngyou.'], deutsch: 'Das ist mein Freund.', erklaerung: '的 zeigt Besitz und steht zwischen Besitzer und Besitz: 我的朋友.', lektion: 2 },
+            { id: 'or4', typ: 'ordnen', frage: '来 / 你 / 哪儿 / 从', loesungen: ['你从哪儿来？'], pinyin: ['Nǐ cóng nǎr lái?'], deutsch: 'Woher kommst du?', erklaerung: 'Muster: 从 + Ort + 来; das Fragewort 哪儿 steht an der Stelle des Ortes.', lektion: 3 },
+            { id: 'or5', typ: 'ordnen', frage: '工作 / 公司 / 他 / 在 / 大众', loesungen: ['他在大众公司工作。'], pinyin: ['Tā zài Dàzhòng gōngsī gōngzuò.'], deutsch: 'Er arbeitet bei VW.', erklaerung: 'Reihenfolge: Subjekt + 在 + Ort + Verb – der Ort steht vor dem Verb.', lektion: 3 },
+            { id: 'or6', typ: 'ordnen', frage: '也 / 学生 / 是 / 我', loesungen: ['我也是学生。'], pinyin: ['Wǒ yě shì xuésheng.'], deutsch: 'Ich bin auch Student.', erklaerung: '也 steht nach dem Subjekt direkt vor dem Verb.', lektion: 2 },
+
+            // --- Übersetzen ---
+            { id: 'ue1', typ: 'uebersetzen', frage: 'Und du?', loesungen: ['你呢？'], pinyin: ['Nǐ ne?'], deutsch: 'Und du?', erklaerung: '呢 bildet die Gegenfrage „und du?" – ohne Verb.', lektion: 1 },
+            { id: 'ue2', typ: 'uebersetzen', frage: 'Woher kommst du?', loesungen: ['你从哪儿来？', '你从哪里来？'], pinyin: ['Nǐ cóng nǎr lái?', 'Nǐ cóng nǎli lái?'], deutsch: 'Woher kommst du?', erklaerung: 'Muster: 从 + Ort + 来; mit Fragewort kein 吗.', lektion: 3 },
+            { id: 'ue3', typ: 'uebersetzen', frage: 'Ich bin auch beschäftigt.', loesungen: ['我也很忙。'], pinyin: ['Wǒ yě hěn máng.'], deutsch: 'Ich bin auch beschäftigt.', erklaerung: '也 steht nach dem Subjekt, 很 vor dem Adjektiv.', lektion: 1 },
+            { id: 'ue4', typ: 'uebersetzen', frage: 'Wer ist sie?', loesungen: ['她是谁？'], pinyin: ['Tā shì shéi?'], deutsch: 'Wer ist sie?', erklaerung: '谁 steht dort, wo in der Antwort die Person steht – kein 吗.', lektion: 2 },
+            { id: 'ue5', typ: 'uebersetzen', frage: 'Wie heißt du?', loesungen: ['你叫什么名字？', '你叫什么？'], pinyin: ['Nǐ jiào shénme míngzi?', 'Nǐ jiào shénme?'], deutsch: 'Wie heißt du?', erklaerung: 'Wörtlich „Du heißt was für einen Namen?" – mit Fragewort kein 吗.', lektion: 2 },
+            { id: 'ue6', typ: 'uebersetzen', frage: 'Ich bin kein Lehrer.', loesungen: ['我不是老师。'], pinyin: ['Wǒ bú shì lǎoshī.'], deutsch: 'Ich bin kein Lehrer.', erklaerung: '不 vor dem Verb 是; vor dem 4. Ton wird es zu bú.', lektion: 2 },
+            { id: 'ue7', typ: 'uebersetzen', frage: 'Bist du müde?', loesungen: ['你累吗？', '你很累吗？'], pinyin: ['Nǐ lèi ma?', 'Nǐ hěn lèi ma?'], deutsch: 'Bist du müde?', erklaerung: 'Ja/Nein-Frage: Aussage + 吗.', lektion: 1 },
+            { id: 'ue8', typ: 'uebersetzen', frage: 'Das ist meine Visitenkarte.', loesungen: ['这是我的名片。'], pinyin: ['Zhè shì wǒ de míngpiàn.'], deutsch: 'Das ist meine Visitenkarte.', erklaerung: '的 zeigt Besitz: 我的名片 = meine Visitenkarte.', lektion: 2 },
+            { id: 'ue9', typ: 'uebersetzen', frage: 'Ich spreche ein bisschen Chinesisch.', loesungen: ['我会说一点儿汉语。'], pinyin: ['Wǒ huì shuō yìdiǎnr Hànyǔ.'], deutsch: 'Ich spreche ein bisschen Chinesisch.', erklaerung: '会 („können") steht vor dem Verb, 一点儿 vor dem Objekt.', lektion: 3 },
+            { id: 'ue10', typ: 'uebersetzen', frage: 'Wo arbeitest du?', loesungen: ['你在哪儿工作？', '你在哪里工作？'], pinyin: ['Nǐ zài nǎr gōngzuò?', 'Nǐ zài nǎli gōngzuò?'], deutsch: 'Wo arbeitest du?', erklaerung: 'Muster: 在 + Ort + Verb; das Fragewort steht an der Stelle des Ortes.', lektion: 3 },
+            { id: 'ue11', typ: 'uebersetzen', frage: 'Ich freue mich, dich kennenzulernen.', loesungen: ['认识你，我很高兴。', '我很高兴认识你。', '很高兴认识你。'], pinyin: ['Rènshi nǐ, wǒ hěn gāoxìng.', 'Wǒ hěn gāoxìng rènshi nǐ.', 'Hěn gāoxìng rènshi nǐ.'], deutsch: 'Ich freue mich, dich kennenzulernen.', erklaerung: '很 steht vor dem Adjektiv 高兴; 认识你 kann davor oder danach stehen.', lektion: 2 }
+        ];
+
+        const GRAMMAR_TYPES = [
+            { key: 'mixed', label: 'Gemischt' },
+            { key: 'ma', label: '吗-Frage', hint: 'Mach eine Ja/Nein-Frage mit 吗.' },
+            { key: 'bu', label: 'Verneinen', hint: 'Verneine den Satz mit 不.' },
+            { key: 'ye', label: '也 einfügen', hint: 'Füge 也 („auch") ein.' },
+            { key: 'frage', label: 'Fragen bilden', hint: 'Frage nach dem markierten Teil.' },
+            { key: 'ordnen', label: 'Wörter ordnen', hint: 'Tippe die Wörter in der richtigen Reihenfolge an.' },
+            { key: 'uebersetzen', label: 'Übersetzen', hint: 'Übersetze ins Chinesische (Zeichen oder Pinyin).' }
+        ];
+
+        const GRAMMAR_RULES = [
+            ['吗 am Satzende', 'macht eine Ja/Nein-Frage: 你忙吗？'],
+            ['呢', 'Gegenfrage „und du?": 我很好，你呢？'],
+            ['不 vor Verb/Adjektiv', 'Vor einem 4. Ton wird 不 zu bú: 不是 bú shì'],
+            ['也', 'steht vor dem Verb: 我也是学生。'],
+            ['很', 'steht vor Adjektiven: 我很忙。'],
+            ['Fragewort', 'steht dort, wo in der Antwort die Info steht. Mit Fragewort kein 吗.'],
+            ['Land + 人', '= Nationalität: 奥地利 → 奥地利人'],
+            ['的', '= Besitz: 我的朋友'],
+            ['在 + Ort + Verb', '我在大学学习。'],
+            ['从 + Ort + 来', '我从伦敦来。']
+        ];
+
+        const GRAMMAR_STORAGE_KEY = 'mandarin_grammar_progress_v1';
+        const GRAMMAR_ROUND_SIZE = 10;
+        const QUESTION_WORDS = ['什么', '谁', '哪', '哪儿', '哪里'];
+
+        const grammar = {
+            sub: 'mixed',
+            repeat: false,
+            queue: [],
+            idx: 0,
+            answered: false,
+            results: [],
+            last: null,
+            tilesPool: [],
+            tilesPicked: [],
+            progress: { wrong: [], stats: {} }
+        };
+
+        function loadGrammarProgress() {
+            try {
+                const raw = localStorage.getItem(GRAMMAR_STORAGE_KEY);
+                if (raw) {
+                    const p = JSON.parse(raw);
+                    grammar.progress = { wrong: Array.isArray(p.wrong) ? p.wrong : [], stats: p.stats || {} };
+                }
+            } catch (e) { /* Speicher nicht verfügbar */ }
+        }
+
+        function saveGrammarProgress() {
+            try { localStorage.setItem(GRAMMAR_STORAGE_KEY, JSON.stringify(grammar.progress)); } catch (e) { /* ignorieren */ }
+        }
+
+        function grammarTask() { return grammar.queue[grammar.idx]; }
+
+        function shuffleArr(arr) {
+            const a = arr.slice();
+            for (let i = a.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [a[i], a[j]] = [a[j], a[i]];
+            }
+            return a;
+        }
+
+        function startGrammarRound(repeat) {
+            buildGrammarRound(repeat);
+            renderExercise();
+        }
+
+        function buildGrammarRound(repeat) {
+            grammar.initialized = true;
+            grammar.repeat = !!repeat;
+            let pool;
+            if (grammar.repeat) {
+                pool = GRAMMAR_TASKS.filter(t => grammar.progress.wrong.includes(t.id));
+            } else {
+                pool = GRAMMAR_TASKS.filter(t => grammar.sub === 'mixed' || t.typ === grammar.sub);
+            }
+            grammar.queue = shuffleArr(pool).slice(0, GRAMMAR_ROUND_SIZE);
+            grammar.idx = 0;
+            grammar.results = [];
+            prepareGrammarTask();
+        }
+
+        function setGrammarType(key) {
+            grammar.sub = key;
+            startGrammarRound(false);
+        }
+
+        function prepareGrammarTask() {
+            grammar.answered = false;
+            grammar.last = null;
+            const t = grammarTask();
+            grammar.tilesPicked = [];
+            grammar.tilesPool = [];
+            if (t && t.typ === 'ordnen') {
+                const words = t.frage.split('/').map(w => w.trim()).filter(Boolean);
+                let shuffled = shuffleArr(words.map((w, i) => ({ w, i })));
+                const correct = normalizeHanzi(t.loesungen[0]);
+                for (let k = 0; k < 5 && normalizeHanzi(shuffled.map(x => x.w).join('')) === correct; k++) {
+                    shuffled = shuffleArr(shuffled);
+                }
+                grammar.tilesPool = shuffled;
+            }
+        }
+
+        // Pinyin vergleichbar machen: Tonzahlen → Tonzeichen, ohne Leer-/Satzzeichen, Varianten vereinheitlichen
+        function canonPinyin(str) {
+            let s = normalizePinyinWithTones(String(str || '').replace(/[，。？！、]/g, ' '));
+            s = s.replace(/b[úù]/g, 'bù')          // 不: bù / bú (Tonsandhi)
+                 .replace(/y[īíì]/g, 'yī')          // 一: yī / yí / yì (Tonsandhi)
+                 .replace(/nǎlǐ/g, 'nǎli')
+                 .replace(/shuí/g, 'shéi')
+                 .replace(/míngzì/g, 'míngzi')
+                 .replace(/xuéshēng/g, 'xuésheng')
+                 .replace(/péngyǒu/g, 'péngyou')
+                 .replace(/rènshí/g, 'rènshi');
+            return s;
+        }
+
+        function hasHan(str) { return /[㐀-鿿]/.test(str); }
+
+        // Prüft eine Eingabe gegen alle Lösungen einer Aufgabe → 'richtig' | 'fast' | 'falsch'
+        function checkGrammarAnswer(task, input) {
+            const raw = String(input || '').trim();
+            if (!raw) return 'falsch';
+            if (hasHan(raw)) {
+                const inp = normalizeHanzi(raw).toLowerCase();
+                return task.loesungen.some(l => normalizeHanzi(l).toLowerCase() === inp) ? 'richtig' : 'falsch';
+            }
+            const inp = canonPinyin(raw);
+            if (task.pinyin.some(p => canonPinyin(p) === inp)) return 'richtig';
+            const base = stripTonesAndSpaces(raw);
+            if (task.pinyin.some(p => stripTonesAndSpaces(p) === base)) return 'fast';
+            return 'falsch';
+        }
+
+        function grammarFeedbackHint(task, input, verdict) {
+            if (verdict === 'richtig') return '';
+            const raw = String(input || '');
+            const usesQuestionWord = task.loesungen.some(l => QUESTION_WORDS.some(q => l.includes(q)));
+            if (verdict === 'falsch' && usesQuestionWord && (raw.includes('吗') || /\bma[5]?\s*[?？]?\s*$/i.test(raw.trim()))) {
+                return 'Achtung: Mit Fragewort (什么, 谁, 哪, 哪儿, 哪里) kommt kein 吗.';
+            }
+            if (verdict === 'fast') return 'Silben richtig, aber Töne fehlen oder sind falsch.';
+            return '';
+        }
+
+        function submitGrammar(e) {
+            if (e) e.preventDefault();
+            if (grammar.answered) { nextGrammarTask(); return; }
+            const t = grammarTask();
+            if (!t) return;
+            let input;
+            if (t.typ === 'ordnen') {
+                if (grammar.tilesPicked.length === 0) { showToast('Tippe zuerst die Wörter an.', 'info'); return; }
+                input = grammar.tilesPicked.map(x => x.w).join('');
+            } else {
+                const el = document.getElementById('grammar-input');
+                input = el ? el.value : '';
+                if (!input.trim()) { showToast('Bitte eine Antwort eingeben.', 'info'); return; }
+            }
+            finishGrammarTask(checkGrammarAnswer(t, input), input);
+        }
+
+        function revealGrammar() {
+            if (grammar.answered) return;
+            finishGrammarTask('falsch', '');
+        }
+
+        function finishGrammarTask(verdict, input) {
+            const t = grammarTask();
+            grammar.answered = true;
+            grammar.last = { verdict, input };
+            grammar.results.push({ id: t.id, verdict });
+
+            const st = grammar.progress.stats[t.id] || { r: 0, f: 0, w: 0 };
+            if (verdict === 'richtig') st.r++; else if (verdict === 'fast') st.f++; else st.w++;
+            grammar.progress.stats[t.id] = st;
+
+            const wrongSet = new Set(grammar.progress.wrong);
+            if (verdict === 'richtig') wrongSet.delete(t.id); else wrongSet.add(t.id);
+            grammar.progress.wrong = [...wrongSet];
+            saveGrammarProgress();
+
+            if (verdict === 'richtig') { state.streak++; } else { state.streak = 0; }
+            speakMandarin(t.loesungen[0]);
+            renderExercise();
+        }
+
+        function nextGrammarTask() {
+            grammar.idx++;
+            prepareGrammarTask();
+            renderExercise();
+        }
+
+        function pickTile(i) {
+            if (grammar.answered) return;
+            const pos = grammar.tilesPool.findIndex(x => x.i === i);
+            if (pos < 0) return;
+            grammar.tilesPicked.push(grammar.tilesPool[pos]);
+            grammar.tilesPool.splice(pos, 1);
+            renderExercise();
+        }
+
+        function unpickTile(i) {
+            if (grammar.answered) return;
+            const pos = grammar.tilesPicked.findIndex(x => x.i === i);
+            if (pos < 0) return;
+            grammar.tilesPool.push(grammar.tilesPicked[pos]);
+            grammar.tilesPicked.splice(pos, 1);
+            renderExercise();
+        }
+
+        function resetTiles() {
+            if (grammar.answered) return;
+            grammar.tilesPool = grammar.tilesPool.concat(grammar.tilesPicked);
+            grammar.tilesPicked = [];
+            renderExercise();
+        }
+
+        // 【markiert】 → farbig hervorgehoben
+        function grammarPromptHtml(frage) {
+            return escapeHtml(frage).replace(/【(.*?)】/g, '<span class="text-amber-300 underline decoration-2 underline-offset-8">$1</span>');
+        }
+
+        function grammarTypeLabel(typ) {
+            const t = GRAMMAR_TYPES.find(x => x.key === typ);
+            return t ? t.label : typ;
+        }
+
+        function renderGrammarHeader() {
+            const wrongCount = grammar.progress.wrong.length;
+            return `
+                <details class="group bg-zinc-950/60 border border-zinc-800 rounded-2xl">
+                    <summary class="cursor-pointer list-none px-4 py-3 flex items-center justify-between text-sm font-semibold text-zinc-200">
+                        <span class="flex items-center gap-2"><i data-lucide="book-open" class="w-4 h-4 text-violet-400"></i>Regel-Übersicht</span>
+                        <i data-lucide="chevron-down" class="w-4 h-4 text-zinc-500 transition group-open:rotate-180"></i>
+                    </summary>
+                    <ul class="px-4 pb-4 space-y-1.5 text-sm">
+                        ${GRAMMAR_RULES.map(([a, b]) => `<li class="flex gap-2"><span class="hanzi font-semibold text-violet-300 shrink-0">${escapeHtml(a)}</span><span class="text-zinc-300">${escapeHtml(b)}</span></li>`).join('')}
+                    </ul>
+                </details>
+                <div class="grid grid-cols-3 sm:grid-cols-4 gap-1 bg-zinc-950 p-1 rounded-xl border border-zinc-800 text-xs">
+                    ${GRAMMAR_TYPES.map(t => `
+                        <button onclick="setGrammarType('${t.key}')" class="hanzi px-2 py-2 rounded-lg font-medium transition ${!grammar.repeat && grammar.sub === t.key ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'}">${t.label}</button>`).join('')}
+                    <button onclick="${wrongCount ? 'startGrammarRound(true)' : ''}" ${wrongCount ? '' : 'disabled'} class="px-2 py-2 rounded-lg font-medium transition ${grammar.repeat ? 'bg-amber-500 text-zinc-950' : wrongCount ? 'text-amber-300 hover:text-amber-200' : 'text-zinc-600 cursor-not-allowed'}">Wiederholen (${wrongCount})</button>
+                </div>`;
+        }
+
+        function renderGrammarSummary() {
+            const n = grammar.results.length;
+            const r = grammar.results.filter(x => x.verdict === 'richtig').length;
+            const f = grammar.results.filter(x => x.verdict === 'fast').length;
+            const w = n - r - f;
+            const missed = grammar.results.filter(x => x.verdict !== 'richtig').map(x => GRAMMAR_TASKS.find(t => t.id === x.id)).filter(Boolean);
+            const wrongCount = grammar.progress.wrong.length;
+            return `
+                <div class="text-center space-y-5 py-2">
+                    <div>
+                        <h3 class="text-2xl font-bold text-white">Runde fertig!</h3>
+                        <p class="text-sm text-zinc-400 mt-1">${n} Aufgaben${grammar.repeat ? ' aus „Wiederholen"' : ''}</p>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 max-w-sm mx-auto">
+                        <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 py-3"><div class="text-2xl font-bold text-emerald-300">${r}</div><div class="text-xs text-zinc-400">richtig</div></div>
+                        <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 py-3"><div class="text-2xl font-bold text-amber-300">${f}</div><div class="text-xs text-zinc-400">fast</div></div>
+                        <div class="rounded-2xl bg-red-500/10 border border-red-500/30 py-3"><div class="text-2xl font-bold text-red-300">${w}</div><div class="text-xs text-zinc-400">falsch</div></div>
+                    </div>
+                    ${missed.length ? `
+                        <div class="text-left max-w-md mx-auto space-y-1.5">
+                            <p class="text-xs text-zinc-500">Nochmal anschauen:</p>
+                            ${missed.map(t => `
+                                <div class="rounded-xl bg-zinc-950/60 px-3 py-2">
+                                    <div class="hanzi text-white">${escapeHtml(t.loesungen[0])}</div>
+                                    <div class="text-xs text-violet-300">${escapeHtml(t.pinyin[0])}</div>
+                                    <div class="text-xs text-zinc-400">${escapeHtml(t.deutsch)}</div>
+                                </div>`).join('')}
+                        </div>` : ''}
+                    <div class="flex flex-col sm:flex-row gap-2 justify-center">
+                        <button onclick="startGrammarRound(false)" class="px-5 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-semibold text-sm">Neue Runde</button>
+                        ${wrongCount ? `<button onclick="startGrammarRound(true)" class="px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-sm">Wiederholen (${wrongCount})</button>` : ''}
+                    </div>
+                </div>`;
+        }
+
+        function renderGrammarFeedback(t) {
+            const v = grammar.last.verdict;
+            const style = {
+                richtig: { box: 'bg-emerald-500/10 border-emerald-500/30', title: 'text-emerald-300', text: 'Richtig!' },
+                fast: { box: 'bg-amber-500/10 border-amber-500/30', title: 'text-amber-300', text: 'Fast richtig – achte auf die Töne' },
+                falsch: { box: 'bg-red-500/10 border-red-500/30', title: 'text-red-300', text: grammar.last.input ? 'Leider falsch' : 'Aufgelöst' }
+            }[v];
+            const hint = grammarFeedbackHint(t, grammar.last.input, v);
+            const others = t.loesungen.slice(1);
+            return `
+                <div class="rounded-2xl border ${style.box} p-4 text-left space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="font-semibold ${style.title}">${style.text}</span>
+                        <button type="button" onclick="speakMandarin('${escapeJs(t.loesungen[0])}', this)" class="p-2 rounded-lg bg-zinc-900/70 text-violet-300 hover:bg-zinc-800" title="Anhören"><i data-lucide="volume-2" class="w-4 h-4"></i></button>
+                    </div>
+                    ${grammar.last.input ? `<div class="text-xs text-zinc-400">Deine Antwort: <span class="text-zinc-200 ${hasHan(grammar.last.input) ? 'hanzi' : ''}">${escapeHtml(hasHan(grammar.last.input) ? grammar.last.input : numberPinyinToToneMarks(grammar.last.input))}</span></div>` : ''}
+                    ${hint ? `<div class="text-xs font-medium text-amber-300">${escapeHtml(hint)}</div>` : ''}
+                    <div>
+                        <div class="hanzi text-2xl font-bold text-white">${escapeHtml(t.loesungen[0])}</div>
+                        <div class="text-violet-300 font-medium">${escapeHtml(t.pinyin[0])}</div>
+                        <div class="text-sm text-zinc-300">${escapeHtml(t.deutsch)}</div>
+                    </div>
+                    ${others.length ? `<div class="text-xs text-zinc-400">Auch richtig: <span class="hanzi text-zinc-200">${others.map(escapeHtml).join(' · ')}</span></div>` : ''}
+                    <div class="text-sm text-zinc-300 border-t border-zinc-800/80 pt-3"><span class="text-zinc-500">Regel:</span> ${escapeHtml(t.erklaerung)}</div>
+                </div>`;
+        }
+
+        function renderGrammarMode(container) {
+            const total = grammar.queue.length;
+            const t = grammarTask();
+            document.getElementById('stat-progress').textContent = total ? `${Math.min(grammar.idx + 1, total)} / ${total}` : '0 / 0';
+            document.getElementById('progress-bar').style.width = total ? `${Math.round((grammar.idx / total) * 100)}%` : '0%';
+
+            let body;
+            if (!total) {
+                body = `<p class="text-center text-sm text-zinc-400 py-8">Keine Aufgaben für diese Auswahl.</p>`;
+            } else if (!t) {
+                body = renderGrammarSummary();
+            } else {
+                const typeInfo = GRAMMAR_TYPES.find(x => x.key === t.typ) || {};
+                let promptHtml;
+                if (t.typ === 'uebersetzen') {
+                    promptHtml = `<h2 class="text-2xl sm:text-3xl font-bold text-white">${escapeHtml(t.frage)}</h2>`;
+                } else if (t.typ === 'ordnen') {
+                    promptHtml = `
+                        <div class="min-h-[64px] rounded-2xl border-2 border-dashed ${grammar.answered ? 'border-zinc-800' : 'border-violet-500/40'} p-3 flex flex-wrap gap-2 justify-center items-center">
+                            ${grammar.tilesPicked.length ? grammar.tilesPicked.map(x => `<button type="button" onclick="unpickTile(${x.i})" class="hanzi px-3 py-2 rounded-xl bg-violet-600 text-white text-xl font-medium">${escapeHtml(x.w)}</button>`).join('') : '<span class="text-xs text-zinc-500">Hier entsteht dein Satz</span>'}
+                        </div>
+                        <div class="flex flex-wrap gap-2 justify-center pt-3">
+                            ${grammar.tilesPool.map(x => `<button type="button" onclick="pickTile(${x.i})" class="hanzi px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xl font-medium border border-zinc-700">${escapeHtml(x.w)}</button>`).join('')}
+                        </div>`;
+                } else {
+                    promptHtml = `<div class="hanzi text-3xl sm:text-4xl font-bold text-white leading-relaxed">${grammarPromptHtml(t.frage)}</div>`;
+                }
+
+                body = `
+                    <div class="space-y-5 text-center">
+                        <div class="flex items-center justify-center gap-2 flex-wrap">
+                            <span class="hanzi text-xs font-semibold text-violet-300 bg-violet-500/10 px-3 py-1 rounded-full">${escapeHtml(grammarTypeLabel(t.typ))}</span>
+                            <span class="text-xs text-zinc-500">Lektion ${t.lektion}</span>
+                        </div>
+                        <p class="hanzi text-sm text-zinc-400">${escapeHtml(typeInfo.hint || '')}</p>
+                        ${promptHtml}
+                        <form onsubmit="submitGrammar(event)" class="max-w-md mx-auto space-y-3">
+                            ${t.typ !== 'ordnen' ? `
+                                <input type="text" id="grammar-input" autocomplete="off" autocapitalize="off" spellcheck="false" ${grammar.answered ? 'disabled' : ''}
+                                    value="${grammar.answered ? escapeHtml(grammar.last.input) : ''}"
+                                    placeholder="Zeichen oder Pinyin (z. B. ni3 mang2 ma)"
+                                    class="hanzi w-full text-center text-lg bg-zinc-950 border-2 border-zinc-800 focus:border-violet-500 rounded-2xl px-4 py-3 text-white focus:outline-none transition disabled:opacity-60">
+                                ${!grammar.answered ? `
+                                    <button type="button" onclick="openPad('grammar-input', '')" class="text-violet-300 hover:text-violet-200 text-xs inline-flex items-center gap-1"><i data-lucide="pen-tool" class="w-3.5 h-3.5"></i>Zeichen mit der Hand schreiben</button>` : ''}
+                            ` : (!grammar.answered ? `<button type="button" onclick="resetTiles()" class="text-xs text-zinc-400 hover:text-white inline-flex items-center gap-1"><i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>Zurücksetzen</button>` : '')}
+                            ${!grammar.answered ? `
+                                <div class="flex gap-2 pt-1">
+                                    <button type="button" onclick="revealGrammar()" class="px-4 py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-sm font-medium transition">Auflösen</button>
+                                    <button type="submit" class="flex-1 bg-violet-600 hover:bg-violet-500 text-white font-semibold py-3 px-6 rounded-xl transition shadow-lg shadow-violet-600/20">Prüfen</button>
+                                </div>` : `
+                                <button type="submit" class="w-full bg-violet-600 hover:bg-violet-500 text-white font-semibold py-3 px-6 rounded-xl transition">${grammar.idx + 1 < total ? 'Weiter' : 'Auswertung'}</button>`}
+                        </form>
+                        ${grammar.answered ? renderGrammarFeedback(t) : ''}
+                    </div>`;
+            }
+
+            container.innerHTML = `<div class="space-y-5">${renderGrammarHeader()}${body}</div>`;
+
+            if (t && !isTouch) {
+                setTimeout(() => {
+                    const el = grammar.answered
+                        ? container.querySelector('form button[type="submit"]')
+                        : (t.typ !== 'ordnen' ? document.getElementById('grammar-input') : null);
+                    if (el) el.focus();
+                }, 50);
+            }
         }
 
         function retryWrongVocabs() {
@@ -3156,7 +3719,7 @@
                 return;
             }
             const current = state.sessionQueue[state.currentIndex];
-            if (!current || state.mode === 'list' || state.mode === 'dialog') return;
+            if (!current || ['list', 'dialog', 'monolog', 'grammar'].includes(state.mode)) return;
 
             const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
 
